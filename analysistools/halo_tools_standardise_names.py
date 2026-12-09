@@ -102,6 +102,22 @@ CATALOGUE_MAPPINGS: Dict[Tuple[str, str], Dict[str, str]] = {
         "halo_id": "GroupIDs",
         "num_part": "Sizes",
     },
+    ("SWIFT_HBT", "Group"): {
+        "mass": "Mass",
+        "pos": "Pos",
+        "vel": "Vel",
+        "radius": "R200",
+        "halo_id": "HaloID",
+        "num_part": "NumPart",
+    },
+    ("SWIFT_HBT", "Subhalo"): {
+        "mass": "Mass",
+        "pos": "Pos",
+        "vel": "Vel",
+        "radius": "RHalf",
+        "halo_id": "TrackId",
+        "num_part": "Nbound",
+    },
 }
 
 
