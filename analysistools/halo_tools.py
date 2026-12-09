@@ -18,6 +18,7 @@ import numpy as np
 
 from .haloio_subfind import read_subfind
 from .haloio_swiftfof import read_swiftfof
+from .haloio_swifthbt import read_swifthbt
 from .haloio_ahf import read_ahf
 from .haloio_velociraptor import read_velociraptor
 from .halo_tools_standardise_names import standardise_catalogue_names
@@ -27,7 +28,7 @@ FORMAT_READERS = {
     "AHF": read_ahf,
     "VELOCIraptor": read_velociraptor,
     "SWIFT_FOF": read_swiftfof,
-#    "SWIFT_HBT": read_swifthbt,
+    "SWIFT_HBT": read_swifthbt,
 }
 
 # Whether each format's *raw*, on-disk length/mass values already include
@@ -45,6 +46,9 @@ NATIVE_INCLUDES_LITTLE_H = {
     "AHF": True,
     "VELOCIraptor": True,
     "SWIFT_FOF": False,
+    # HBT-HERONS reader converts with the file's own Units/MassInMsunh and
+    # Units/LengthInMpch, i.e. Msun/h and Mpc/h.
+    "SWIFT_HBT": True,
 }
 
 # ---------------------------------------------------------------------
