@@ -75,11 +75,36 @@ class SubFindTreeData:
     # the tree file doesn't carry it. Used for particle-count thresholds.
     SubhaloLen: Optional[np.ndarray] = None
 
+    # True once the Tree* pointers are row numbers (read_subfind_hbt)
+    global_pointers: bool = False
+
+
+# pointers that the file counts from the start of each halo's own tree
+_TREE_POINTERS = ("TreeMainProgenitor", "TreeFirstHaloInFOFgroup",
+                  "TreeNextHaloInFOFgroup", "TreeFirstProgenitor",
+                  "TreeNextProgenitor")
+
+
+def _tree_offsets(f, filename: str) -> Optional[np.ndarray]:
+    """Row at which each halo's own tree starts; None for a single-tree
+    file without a TreeTable, whose pointers are already row numbers."""
+    if "TreeTable/StartOffset" in f and "TreeHalos/TreeID" in f:
+        return f["TreeTable/StartOffset"][()][f["TreeHalos/TreeID"][()]]
+    if int(f["Header"].attrs["Ntrees_Total"]) > 1:
+        raise MergerTreeError(
+            f"'{filename}' holds several trees but lacks TreeTable/StartOffset "
+            f"or TreeHalos/TreeID, so its tree-local pointers can't be "
+            f"resolved.")
+    return None
+
 
 def read_subfind_hbt(filename: str, logger=None) -> SubFindTreeData:
     """Read a SubFind-HBT tree file into a SubFindTreeData container.
 
-    Returns raw values exactly as stored in the file -- comoving/little-h
+    The Tree* pointer arrays are returned as row numbers into the
+    TreeHalos/* arrays (-1 for none): the file stores them relative to the
+    start of each tree, and TreeTable/StartOffset is added here. All other
+    values are exactly as stored -- comoving/little-h
     unit conversion is applied centrally by
     MergerTreeTools._apply_unit_conventions(), not here. Note SubFind-HBT's
     own native convention stores SubhaloPos/SubhaloVel *physical*, unlike
@@ -146,6 +171,15 @@ def read_subfind_hbt(filename: str, logger=None) -> SubFindTreeData:
             TreeFirstProgenitor = None
             TreeNextProgenitor = None
 
+        offset = _tree_offsets(f, filename)
+
+    pointers = dict(zip(_TREE_POINTERS, (
+        TreeMainProgenitor, TreeFirstHaloInFOFgroup, TreeNextHaloInFOFgroup,
+        TreeFirstProgenitor, TreeNextProgenitor)))
+    if offset is not None:
+        pointers = {name: None if v is None else np.where(v >= 0, v + offset, -1)
+                    for name, v in pointers.items()}
+
     # index lookup: (snapnum, subhalo id) -> array index. O(N) to build,
     # O(1) per lookup thereafter -- replaces repeated np.where chains.
     lookup = {(int(s), int(i)): idx
@@ -161,13 +195,10 @@ def read_subfind_hbt(filename: str, logger=None) -> SubFindTreeData:
         GrpM200=GrpM200, GrpR200=GrpR200,
         SubhaloMass=SubhaloMass, SubhaloPos=SubhaloPos, SubhaloVel=SubhaloVel,
         SubhaloVelDisp=SubhaloVelDisp, SubhaloVmax=SubhaloVmax, SubhaloVmaxRad=SubhaloVmaxRad,
-        TreeMainProgenitor=TreeMainProgenitor,
-        TreeFirstHaloInFOFgroup=TreeFirstHaloInFOFgroup,
-        TreeNextHaloInFOFgroup=TreeNextHaloInFOFgroup,
-        TreeFirstProgenitor=TreeFirstProgenitor,
-        TreeNextProgenitor=TreeNextProgenitor,
+        **pointers,
         lookup=lookup,
         SubhaloLen=SubhaloLen,
+        global_pointers=True,
     )
 
 
