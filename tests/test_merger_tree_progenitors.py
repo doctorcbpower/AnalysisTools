@@ -16,6 +16,7 @@ isn't set, rather than hardcoding a path that only exists on one machine.
 """
 import os
 
+import h5py
 import numpy as np
 import pytest
 
@@ -23,6 +24,7 @@ from analysistools.merger_tree_tools import MergerTreeTools
 from analysistools.merger_tree_types import HaloTrack, MergerTreeError
 from analysistools.treeio_subfind import (
     SubFindTreeData, get_progenitors_subfind, read_subfind_hbt,
+    get_group_members, resolve_group_first_sub, walk_subfind,
 )
 from analysistools.treeio_treefrog import (
     TreeFrogWalkableData, get_progenitors_treefrog, read_treefrog,
@@ -380,6 +382,56 @@ def test_real_tree_count_mergers_via_merger_tree_tools():
     # cross-checked by hand against this node's own Num_progen history
     # (see the session's exploratory work): 8 snapshots with >1 progenitor
     assert mt.count_mergers(track) == 8
+
+
+# ---------------------------------------------------------------------------
+# Several trees in one file: pointers are stored relative to each tree
+# ---------------------------------------------------------------------------
+
+def _write_two_tree_file(path):
+    """Two identical trees of three rows: a central at snapshots 0 and 1,
+    and at snapshot 1 a satellite in its group. All pointers tree-local."""
+    local = {
+        "TreeMainProgenitor": [-1, 0, -1], "TreeFirstProgenitor": [-1, 0, -1],
+        "TreeNextProgenitor": [-1, -1, -1],
+        "TreeFirstHaloInFOFgroup": [0, 1, 1],
+        "TreeNextHaloInFOFgroup": [-1, 2, -1],
+    }
+    with h5py.File(path, "w") as f:
+        f.create_group("Header").attrs["Ntrees_Total"] = 2
+        par = f.create_group("Parameters").attrs
+        for key, value in (("Omega0", 0.3), ("OmegaLambda", 0.7), ("OmegaBaryon", 0.05),
+                           ("HubbleParam", 0.7), ("BoxSize", 100.0)):
+            par[key] = value
+        f["TreeTimes/Redshift"] = np.array([1.0, 0.0])
+        f["TreeTimes/Time"] = np.array([0.5, 1.0])
+        f["TreeTable/StartOffset"] = np.array([0, 3])
+        halos = f.create_group("TreeHalos")
+        for name, values in local.items():
+            halos[name] = np.array(values * 2, dtype=np.int32)
+        halos["TreeID"] = np.array([0] * 3 + [1] * 3)
+        halos["SnapNum"] = np.array([0, 1, 1] * 2)
+        halos["SubhaloNr"] = np.array([0, 0, 1, 1, 2, 3])
+        halos["GroupNr"] = np.array([0, 0, 0, 1, 1, 1])
+        halos["SubhaloMass"] = np.arange(1.0, 7.0)
+        for name in ("Group_M_Crit200", "SubhaloVelDisp", "SubhaloVmax", "SubhaloVmaxRad"):
+            halos[name] = np.ones(6)
+        for name in ("SubhaloPos", "SubhaloVel"):
+            halos[name] = np.zeros((6, 3))
+
+
+def test_pointers_of_second_tree_are_row_numbers(tmp_path):
+    path = tmp_path / "two_trees.hdf5"
+    _write_two_tree_file(path)
+    data = read_subfind_hbt(str(path))
+    assert data.global_pointers
+    assert data.TreeMainProgenitor.tolist() == [-1, 0, -1, -1, 3, -1]
+    assert data.TreeFirstHaloInFOFgroup.tolist() == [0, 1, 1, 3, 4, 4]
+    assert get_group_members(data, 1, 1) == [3]           # central excluded
+    assert resolve_group_first_sub(data, 1, 1) == 2
+    track = walk_subfind(data, 2, 1)
+    assert track.Mass.tolist() == [4.0, 5.0]              # second tree's own main branch
+    assert [p["halo_id"] for p in get_progenitors_subfind(data, 2, 1)] == [1]
 
 
 # ---------------------------------------------------------------------------
